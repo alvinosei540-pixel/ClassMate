@@ -1,0 +1,1022 @@
+name: Build ClassMate APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1 || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate ClassMate project
+        run: |
+          mkdir -p app/src/main/java/com/kstu/classalert
+          mkdir -p app/src/main/res/layout
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/values-night
+          mkdir -p app/src/main/res/drawable
+
+          cat > settings.gradle.kts <<'__EOF__'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "ClassMate"
+          include(":app")
+          __EOF__
+
+          cat > build.gradle.kts <<'__EOF__'
+          plugins {
+              id("com.android.application") version "8.5.0" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+              id("com.google.devtools.ksp") version "1.9.24-1.0.20" apply false
+          }
+          __EOF__
+
+          cat > gradle.properties <<'__EOF__'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          __EOF__
+
+          cat > app/build.gradle.kts <<'__EOF__'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("com.google.devtools.ksp")
+          }
+          android {
+              namespace = "com.kstu.classalert"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.kstu.classalert"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              buildTypes { release { isMinifyEnabled = false } }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.recyclerview:recyclerview:1.3.2")
+              implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+              implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+              implementation("androidx.room:room-runtime:2.6.1")
+              implementation("androidx.room:room-ktx:2.6.1")
+              ksp("androidx.room:room-compiler:2.6.1")
+          }
+          __EOF__
+
+          cat > app/src/main/AndroidManifest.xml <<'__EOF__'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+              <application
+                  android:allowBackup="true"
+                  android:icon="@drawable/ic_launcher"
+                  android:label="ClassMate"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.ClassMate">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <activity android:name=".AddClassActivity" android:exported="false"/>
+                  <receiver android:name=".ClassAlarmReceiver"/>
+                  <receiver android:name=".BootReceiver" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                      </intent-filter>
+                  </receiver>
+                  <service
+                      android:name=".ClassGroupListener"
+                      android:exported="false"
+                      android:label="ClassMate group monitor"
+                      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.service.notification.NotificationListenerService"/>
+                      </intent-filter>
+                  </service>
+              </application>
+          </manifest>
+          __EOF__
+
+          cat > app/src/main/res/values/colors.xml <<'__EOF__'
+          <resources>
+              <color name="bg">#F5F5F7</color>
+              <color name="card">#FFFFFF</color>
+              <color name="text_primary">#1C1C1E</color>
+              <color name="text_secondary">#6B6B70</color>
+              <color name="accent">#1976D2</color>
+              <color name="accent_light">#E3F2FD</color>
+          </resources>
+          __EOF__
+
+          cat > app/src/main/res/values-night/colors.xml <<'__EOF__'
+          <resources>
+              <color name="bg">#000000</color>
+              <color name="card">#1C1C1E</color>
+              <color name="text_primary">#FFFFFF</color>
+              <color name="text_secondary">#9B9BA0</color>
+              <color name="accent">#5EA8FF</color>
+              <color name="accent_light">#1A2E45</color>
+          </resources>
+          __EOF__
+
+          cat > app/src/main/res/values/themes.xml <<'__EOF__'
+          <resources>
+              <style name="Theme.ClassMate" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                  <item name="colorPrimary">@color/accent</item>
+                  <item name="android:windowBackground">@color/bg</item>
+                  <item name="android:statusBarColor">@color/bg</item>
+                  <item name="android:navigationBarColor">@color/bg</item>
+              </style>
+          </resources>
+          __EOF__
+
+          cat > app/src/main/res/values-night/themes.xml <<'__EOF__'
+          <resources>
+              <style name="Theme.ClassMate" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                  <item name="colorPrimary">@color/accent</item>
+                  <item name="android:windowBackground">@color/bg</item>
+                  <item name="android:statusBarColor">@color/bg</item>
+                  <item name="android:navigationBarColor">@color/bg</item>
+              </style>
+          </resources>
+          __EOF__
+
+          cat > app/src/main/res/drawable/ic_notification.xml <<'__EOF__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFF"
+                  android:pathData="M12,22c1.1,0 2,-0.9 2,-2h-4c0,1.1 0.9,2 2,2zM18,16v-5c0,-3.07 -1.63,-5.64 -4.5,-6.32V4c0,-0.83 -0.67,-1.5 -1.5,-1.5s-1.5,0.67 -1.5,1.5v0.68C7.64,5.36 6,7.92 6,11v5l-2,2v1h16v-1l-2,-2z"/>
+          </vector>
+          __EOF__
+
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'__EOF__'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#1976D2" android:pathData="M0,0h108v108h-108z"/>
+              <path android:fillColor="#FFFFFF"
+                  android:pathData="M54,24a30,30 0 1,0 0.1,0zM54,74a20,20 0 1,1 0,-40a20,20 0 0,1 0,40z"/>
+          </vector>
+          __EOF__
+
+          cat > app/src/main/res/layout/activity_main.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <androidx.coordinatorlayout.widget.CoordinatorLayout
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/bg">
+              <androidx.core.widget.NestedScrollView
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:fillViewport="true">
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="vertical"
+                      android:padding="16dp">
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="ClassMate"
+                          android:textSize="28sp"
+                          android:textStyle="bold"
+                          android:textColor="@color/text_primary"/>
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="KSTU • Computer Technology 1B"
+                          android:textSize="13sp"
+                          android:textColor="@color/text_secondary"
+                          android:layout_marginBottom="16dp"/>
+                      <com.google.android.material.card.MaterialCardView
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          app:cardCornerRadius="20dp"
+                          app:cardElevation="0dp"
+                          app:cardBackgroundColor="@color/accent_light"
+                          android:layout_marginBottom="16dp">
+                          <TextView
+                              android:id="@+id/tvNextClass"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:padding="18dp"
+                              android:text="Loading..."
+                              android:textStyle="bold"
+                              android:textColor="@color/accent"/>
+                      </com.google.android.material.card.MaterialCardView>
+                      <com.google.android.material.card.MaterialCardView
+                          android:id="@+id/bannerAccess"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          app:cardCornerRadius="16dp"
+                          app:cardElevation="0dp"
+                          app:cardBackgroundColor="@color/card"
+                          android:layout_marginBottom="16dp">
+                          <TextView
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:padding="16dp"
+                              android:text="Enable group monitor (read WhatsApp cancellations) →"
+                              android:textColor="@color/text_primary"/>
+                      </com.google.android.material.card.MaterialCardView>
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="TODAY"
+                          android:textStyle="bold"
+                          android:textColor="@color/text_secondary"
+                          android:layout_marginBottom="8dp"/>
+                      <TextView
+                          android:id="@+id/tvTodayEmpty"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:text="No classes today"
+                          android:gravity="center"
+                          android:padding="16dp"
+                          android:visibility="gone"
+                          android:textColor="@color/text_secondary"/>
+                      <androidx.recyclerview.widget.RecyclerView
+                          android:id="@+id/rvToday"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:layout_marginBottom="16dp"/>
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:text="ALL ITEMS"
+                          android:textStyle="bold"
+                          android:textColor="@color/text_secondary"
+                          android:layout_marginBottom="8dp"/>
+                      <androidx.recyclerview.widget.RecyclerView
+                          android:id="@+id/rvAll"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:paddingBottom="100dp"/>
+                  </LinearLayout>
+              </androidx.core.widget.NestedScrollView>
+              <com.google.android.material.floatingactionbutton.FloatingActionButton
+                  android:id="@+id/fab"
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:layout_gravity="bottom|end"
+                  android:layout_margin="20dp"
+                  app:backgroundTint="@color/accent"
+                  app:tint="@android:color/white"
+                  app:srcCompat="@android:drawable/ic_input_add"/>
+          </androidx.coordinatorlayout.widget.CoordinatorLayout>
+          __EOF__
+
+          cat > app/src/main/res/layout/item_class.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <com.google.android.material.card.MaterialCardView
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:layout_marginBottom="10dp"
+              app:cardCornerRadius="18dp"
+              app:cardElevation="0dp"
+              app:cardBackgroundColor="@color/card">
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="16dp">
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:orientation="horizontal"
+                      android:gravity="center_vertical">
+                      <TextView
+                          android:id="@+id/tvBadge"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:paddingLeft="8dp"
+                          android:paddingRight="8dp"
+                          android:paddingTop="3dp"
+                          android:paddingBottom="3dp"
+                          android:textColor="@android:color/white"
+                          android:textSize="10sp"
+                          android:textStyle="bold"/>
+                      <TextView
+                          android:id="@+id/tvName"
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_weight="1"
+                          android:layout_marginStart="10dp"
+                          android:textSize="16sp"
+                          android:textStyle="bold"
+                          android:textColor="@color/text_primary"/>
+                      <androidx.appcompat.widget.SwitchCompat
+                          android:id="@+id/switchAlert"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"/>
+                  </LinearLayout>
+                  <TextView
+                      android:id="@+id/tvCodeVenue"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp"
+                      android:textColor="@color/text_secondary"/>
+                  <TextView
+                      android:id="@+id/tvDays"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="4dp"
+                      android:textStyle="bold"
+                      android:textColor="@color/accent"/>
+                  <TextView
+                      android:id="@+id/tvTime"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:textColor="@color/text_primary"/>
+                  <TextView
+                      android:id="@+id/tvLocation"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="4dp"
+                      android:textSize="12sp"
+                      android:textColor="@color/text_secondary"
+                      android:visibility="gone"/>
+              </LinearLayout>
+          </com.google.android.material.card.MaterialCardView>
+          __EOF__
+
+          cat > app/src/main/res/layout/activity_add_class.xml <<'__EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/bg">
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="16dp">
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Add item"
+                      android:textSize="24sp"
+                      android:textStyle="bold"
+                      android:textColor="@color/text_primary"
+                      android:layout_marginBottom="12dp"/>
+                  <EditText android:id="@+id/etName" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Title (course or activity)"/>
+                  <EditText android:id="@+id/etCode" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Course code (e.g. BTCT 105)"/>
+                  <EditText android:id="@+id/etVenue" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Venue"/>
+                  <com.google.android.material.chip.ChipGroup
+                      android:id="@+id/chipGroupTypes"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      app:singleSelection="true">
+                      <com.google.android.material.chip.Chip android:id="@+id/chipTypeClass" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Class" android:checked="true"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipTypeStudy" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Study"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipTypeAssignment" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Assignment"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipTypeRevision" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Revision"/>
+                  </com.google.android.material.chip.ChipGroup>
+                  <com.google.android.material.chip.ChipGroup
+                      android:id="@+id/chipGroupDays"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content">
+                      <com.google.android.material.chip.Chip android:id="@+id/chipMon" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mon"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipTue" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tue"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipWed" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Wed"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipThu" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thu"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipFri" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Fri"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipSat" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sat"/>
+                      <com.google.android.material.chip.Chip android:id="@+id/chipSun" style="@style/Widget.MaterialComponents.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sun"/>
+                  </com.google.android.material.chip.ChipGroup>
+                  <Button android:id="@+id/btnStartTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Start: 08:00 AM"/>
+                  <Button android:id="@+id/btnEndTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="End: 10:00 AM"/>
+                  <EditText android:id="@+id/etAlert" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" android:hint="Alert minutes before" android:text="30"/>
+                  <androidx.appcompat.widget.SwitchCompat android:id="@+id/swDayBefore" android:layout_width="match_parent" android:layout_height="wrap_content" android:checked="true" android:text="Also remind me 1 day before"/>
+                  <Button android:id="@+id/btnLocation" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Capture location"/>
+                  <Button android:id="@+id/btnSave" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="24dp" android:text="Save"/>
+              </LinearLayout>
+          </ScrollView>
+          __EOF__
+
+          cat > app/src/main/java/com/kstu/classalert/Data.kt <<'__EOF__'
+          package com.kstu.classalert
+
+          import android.content.Context
+          import androidx.room.*
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.flow.Flow
+          import kotlinx.coroutines.withContext
+          import java.util.Calendar
+
+          @Entity(tableName = "schedule_items")
+          data class ScheduleItem(
+              @PrimaryKey(autoGenerate = true) val id: Int = 0,
+              val title: String,
+              val code: String = "",
+              val venue: String = "",
+              val type: String = "CLASS",
+              val days: String,
+              val startTime: String,
+              val endTime: String = "",
+              val alertMinutesBefore: Int = 30,
+              val alertDayBefore: Boolean = true,
+              val enabled: Boolean = true,
+              val cancelled: Boolean = false,
+              val latitude: Double? = null,
+              val longitude: Double? = null
+          ) {
+              companion object {
+                  const val TYPE_CLASS = "CLASS"
+                  const val TYPE_STUDY = "STUDY"
+                  const val TYPE_ASSIGNMENT = "ASSIGNMENT"
+                  const val TYPE_REVISION = "REVISION"
+              }
+          }
+
+          @Dao
+          interface ScheduleDao {
+              @Query("SELECT * FROM schedule_items ORDER BY startTime")
+              fun getAllFlow(): Flow<List<ScheduleItem>>
+              @Query("SELECT * FROM schedule_items ORDER BY startTime")
+              suspend fun getAllOnce(): List<ScheduleItem>
+              @Query("SELECT * FROM schedule_items WHERE id = :id")
+              suspend fun getById(id: Int): ScheduleItem?
+              @Query("SELECT * FROM schedule_items WHERE code != '' AND cancelled = 0")
+              suspend fun getActiveWithCode(): List<ScheduleItem>
+              @Insert suspend fun insert(item: ScheduleItem): Long
+              @Update suspend fun update(item: ScheduleItem)
+              @Delete suspend fun delete(item: ScheduleItem)
+          }
+
+          @Database(entities = [ScheduleItem::class], version = 1, exportSchema = false)
+          abstract class AppDatabase : RoomDatabase() {
+              abstract fun scheduleDao(): ScheduleDao
+              companion object {
+                  @Volatile private var INSTANCE: AppDatabase? = null
+                  fun getInstance(context: Context): AppDatabase =
+                      INSTANCE ?: synchronized(this) {
+                          INSTANCE ?: Room.databaseBuilder(
+                              context.applicationContext,
+                              AppDatabase::class.java, "classmate.db"
+                          ).build().also { INSTANCE = it }
+                      }
+              }
+          }
+
+          object SeedData {
+              suspend fun populate(db: AppDatabase) = withContext(Dispatchers.IO) {
+                  val dao = db.scheduleDao()
+                  if (dao.getAllOnce().isNotEmpty()) return@withContext
+                  listOf(
+                      ScheduleItem(title = "Fundamental of Computing", code = "BTCT 141", venue = "MPLT 301", days = "1", startTime = "07:00", endTime = "09:00"),
+                      ScheduleItem(title = "Communicative Skills", code = "COS 101", venue = "OLD GLT 101 & 102", days = "1", startTime = "09:00", endTime = "11:00"),
+                      ScheduleItem(title = "Computing Mathematics", code = "BTCT 109", venue = "MPLT 302", days = "1", startTime = "13:00", endTime = "15:00"),
+                      ScheduleItem(title = "Digital Fundamentals", code = "BTCT 107", venue = "", days = "1", startTime = "15:00", endTime = "17:00"),
+                      ScheduleItem(title = "Principles of Economics", code = "BTCT 111", venue = "MPLT 301", days = "2", startTime = "09:00", endTime = "11:00"),
+                      ScheduleItem(title = "Principles of Programming in Python", code = "BTCT 105", venue = "MPLT 302", days = "3", startTime = "07:00", endTime = "09:00"),
+                      ScheduleItem(title = "Digital Fundamentals", code = "BTCT 107", venue = "MPLT 302", days = "3", startTime = "09:00", endTime = "11:00"),
+                      ScheduleItem(title = "African Studies", code = "AFS 101", venue = "OLD GLT 101 & 102", days = "4", startTime = "07:00", endTime = "09:00"),
+                      ScheduleItem(title = "Principles of Programming in Python", code = "BTCT 105", venue = "MPLT 301", days = "4", startTime = "09:00", endTime = "11:00")
+                  ).forEach { dao.insert(it) }
+              }
+          }
+
+          object TimeUtils {
+              private val dayNames = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
+              fun daysToText(days: String): String =
+                  days.split(",").filter { it.isNotBlank() }.mapNotNull { it.trim().toIntOrNull() }.joinToString(", ") { dayNames[it] ?: "" }
+              fun formatTime(hhmm: String): String {
+                  val p = hhmm.split(":")
+                  val h = p.getOrNull(0)?.toIntOrNull() ?: 0
+                  val m = p.getOrNull(1)?.toIntOrNull() ?: 0
+                  val ampm = if (h < 12) "AM" else "PM"
+                  val h12 = when { h == 0 -> 12; h > 12 -> h - 12; else -> h }
+                  return String.format("%02d:%02d %s", h12, m, ampm)
+              }
+              fun todayIndex(): Int {
+                  val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+                  return if (dow == Calendar.SUNDAY) 7 else dow - 1
+              }
+              fun isToday(days: String): Boolean =
+                  days.split(",").mapNotNull { it.trim().toIntOrNull() }.contains(todayIndex())
+              fun typeLabel(type: String): String = when (type) {
+                  ScheduleItem.TYPE_STUDY -> "Study"
+                  ScheduleItem.TYPE_ASSIGNMENT -> "Assignment"
+                  ScheduleItem.TYPE_REVISION -> "Revision"
+                  else -> "Class"
+              }
+              fun typeColor(type: String): Long = when (type) {
+                  ScheduleItem.TYPE_STUDY -> 0xFF43A047
+                  ScheduleItem.TYPE_ASSIGNMENT -> 0xFFE53935
+                  ScheduleItem.TYPE_REVISION -> 0xFFFB8C00
+                  else -> 0xFF1976D2
+              }
+          }
+          __EOF__
+
+          cat > app/src/main/java/com/kstu/classalert/Alarms.kt <<'__EOF__'
+          package com.kstu.classalert
+
+          import android.Manifest
+          import android.app.*
+          import android.content.*
+          import android.content.pm.PackageManager
+          import android.os.Build
+          import android.provider.Settings
+          import androidx.core.app.NotificationCompat
+          import kotlinx.coroutines.*
+          import java.util.Calendar
+
+          object NotificationHelper {
+              const val CHANNEL_ID = "classmate_alerts"
+              const val CHANNEL_SYSTEM = "classmate_system"
+              fun createChannels(context: Context) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val nm = context.getSystemService(NotificationManager::class.java)
+                      nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "ClassMate alerts", NotificationManager.IMPORTANCE_HIGH))
+                      nm.createNotificationChannel(NotificationChannel(CHANNEL_SYSTEM, "Group updates", NotificationManager.IMPORTANCE_HIGH))
+                  }
+              }
+              fun showReminder(context: Context, item: ScheduleItem, isDayBefore: Boolean, notifId: Int) {
+                  if (!canNotify(context)) return
+                  val label = TimeUtils.typeLabel(item.type)
+                  val title = if (isDayBefore) "Tomorrow: ${item.title}" else "$label in ${item.alertMinutesBefore} min: ${item.title}"
+                  val text = buildString {
+                      append("Starts ${TimeUtils.formatTime(item.startTime)}")
+                      if (item.venue.isNotBlank()) append(" • ${item.venue}")
+                  }
+                  post(context, notifId, CHANNEL_ID, title, text, item.id)
+              }
+              fun showGroupUpdate(context: Context, title: String, body: String) {
+                  if (!canNotify(context)) return
+                  post(context, (System.currentTimeMillis() % 100000).toInt(), CHANNEL_SYSTEM, title, body, -1)
+              }
+              private fun post(context: Context, id: Int, channel: String, title: String, text: String, itemId: Int) {
+                  val intent = Intent(context, MainActivity::class.java).apply {
+                      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                  }
+                  val pi = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                  val notif = NotificationCompat.Builder(context, channel)
+                      .setSmallIcon(R.drawable.ic_notification)
+                      .setContentTitle(title)
+                      .setContentText(text)
+                      .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                      .setPriority(NotificationCompat.PRIORITY_HIGH)
+                      .setContentIntent(pi)
+                      .setAutoCancel(true)
+                      .build()
+                  context.getSystemService(NotificationManager::class.java).notify(id, notif)
+              }
+              private fun canNotify(context: Context): Boolean {
+                  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                      context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                  else true
+              }
+          }
+
+          object AlarmScheduler {
+              private const val KIND_LEAD = 1
+              private const val KIND_DAY_BEFORE = 2
+              private const val DAY_MINUTES = 24 * 60
+              fun scheduleAll(context: Context, item: ScheduleItem) {
+                  if (item.cancelled || !item.enabled) { cancelAll(context, item); return }
+                  scheduleOne(context, item, KIND_LEAD, item.alertMinutesBefore)
+                  if (item.alertDayBefore) scheduleOne(context, item, KIND_DAY_BEFORE, DAY_MINUTES) else cancelOne(context, item, KIND_DAY_BEFORE)
+              }
+              fun cancelAll(context: Context, item: ScheduleItem) {
+                  cancelOne(context, item, KIND_LEAD)
+                  cancelOne(context, item, KIND_DAY_BEFORE)
+              }
+              private fun scheduleOne(context: Context, item: ScheduleItem, kind: Int, offsetMinutes: Int) {
+                  val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                  val pi = pendingIntent(context, item, kind)
+                  val trigger = nextTriggerMillis(item, offsetMinutes)
+                  if (trigger == null) { am.cancel(pi); return }
+                  val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+                  if (canExact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+                  else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+              }
+              private fun cancelOne(context: Context, item: ScheduleItem, kind: Int) {
+                  val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                  am.cancel(pendingIntent(context, item, kind))
+              }
+              private fun pendingIntent(context: Context, item: ScheduleItem, kind: Int): PendingIntent {
+                  val intent = Intent(context, ClassAlarmReceiver::class.java).apply {
+                      putExtra("itemId", item.id); putExtra("kind", kind)
+                  }
+                  return PendingIntent.getBroadcast(context, item.id * 10 + kind, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+              }
+              fun nextTriggerMillis(item: ScheduleItem, offsetMinutes: Int): Long? {
+                  val days = item.days.split(",").mapNotNull { it.trim().toIntOrNull() }
+                  if (days.isEmpty()) return null
+                  val p = item.startTime.split(":")
+                  val hour = p.getOrNull(0)?.toIntOrNull() ?: return null
+                  val minute = p.getOrNull(1)?.toIntOrNull() ?: 0
+                  val base = Calendar.getInstance().apply {
+                      set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
+                      set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                      add(Calendar.MINUTE, -offsetMinutes)
+                  }
+                  val now = Calendar.getInstance()
+                  for (offset in 0..7) {
+                      val c = base.clone() as Calendar
+                      c.add(Calendar.DAY_OF_YEAR, offset)
+                      val dow = c.get(Calendar.DAY_OF_WEEK)
+                      val ourDay = if (dow == Calendar.SUNDAY) 7 else dow - 1
+                      if (ourDay in days && c.after(now)) return c.timeInMillis
+                  }
+                  return null
+              }
+              fun nextStartMillis(item: ScheduleItem): Long? = nextTriggerMillis(item, 0)
+          }
+
+          class ClassAlarmReceiver : BroadcastReceiver() {
+              override fun onReceive(context: Context, intent: Intent) {
+                  val id = intent.getIntExtra("itemId", -1)
+                  val kind = intent.getIntExtra("kind", 1)
+                  if (id <= 0) return
+                  val pending = goAsync()
+                  CoroutineScope(Dispatchers.IO).launch {
+                      try {
+                          val item = AppDatabase.getInstance(context).scheduleDao().getById(id) ?: return@launch
+                          if (!item.enabled || item.cancelled) return@launch
+                          NotificationHelper.showReminder(context, item, kind == 2, item.id * 10 + kind)
+                          AlarmScheduler.scheduleAll(context, item)
+                      } finally { pending.finish() }
+                  }
+              }
+          }
+
+          class BootReceiver : BroadcastReceiver() {
+              override fun onReceive(context: Context, intent: Intent) {
+                  if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+                  val pending = goAsync()
+                  CoroutineScope(Dispatchers.IO).launch {
+                      try {
+                          AppDatabase.getInstance(context).scheduleDao().getAllOnce()
+                              .filter { it.enabled && !it.cancelled }
+                              .forEach { AlarmScheduler.scheduleAll(context, it) }
+                      } finally { pending.finish() }
+                  }
+              }
+          }
+
+          object NotificationAccessHelper {
+              fun isEnabled(context: Context): Boolean {
+                  val s = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
+                  return s.contains(context.packageName)
+              }
+              fun openSettings(context: Context) {
+                  context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+              }
+          }
+          __EOF__
+
+          cat > app/src/main/java/com/kstu/classalert/ClassGroupListener.kt <<'__EOF__'
+          package com.kstu.classalert
+
+          import android.app.Notification
+          import android.service.notification.NotificationListenerService
+          import android.service.notification.StatusBarNotification
+          import kotlinx.coroutines.*
+
+          class ClassGroupListener : NotificationListenerService() {
+              companion object {
+                  private val WHATSAPP_PKGS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger")
+                  private val ALLOWED_GROUPS = listOf("CT 1B", "KsTU | B.Tech Computer", "KSTU | B.Tech Computer")
+                  private val GROUP_MAP = listOf(
+                      "digital fundamentals" to "BTCT 107", "principles of progra" to "BTCT 105",
+                      "python" to "BTCT 105", "principles of econo" to "BTCT 111",
+                      "fundamental of co" to "BTCT 141", "african studies" to "AFS 101",
+                      "communication skills" to "COS 101", "computing mathem" to "BTCT 109"
+                  )
+                  private val TEXT_HINTS = listOf(
+                      "btct 107" to "BTCT 107", "btct 105" to "BTCT 105", "btct 111" to "BTCT 111",
+                      "btct 141" to "BTCT 141", "afs 101" to "AFS 101", "cos 101" to "COS 101", "btct 109" to "BTCT 109"
+                  )
+                  private val CANCEL = listOf("cancel", "postpone", "no class", "not holding", "free period", "won't hold", "wont hold", "no lecture")
+                  private val RESUME = listOf("will hold", "back on", "resumed", "class holds", "holds today")
+                  private val ROOM = listOf("room change", "venue change", "moved to", "new venue", "has been changed")
+                  private val ASSIGN = listOf("assignment", "submission", "deadline", "quiz", "test", "project")
+              }
+
+              override fun onNotificationPosted(sbn: StatusBarNotification) {
+                  if (sbn.packageName !in WHATSAPP_PKGS) return
+                  val extras = sbn.notification.extras ?: return
+                  val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+                  val body = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: return
+                  if (ALLOWED_GROUPS.none { title.contains(it, true) }) return
+                  val lt = title.lowercase(); val lb = body.lowercase()
+                  val isCancel = CANCEL.any { lb.contains(it) }
+                  val isResume = RESUME.any { lb.contains(it) }
+                  val isRoom = ROOM.any { lb.contains(it) }
+                  val isAssign = ASSIGN.any { lb.contains(it) }
+                  if (!isCancel && !isResume && !isRoom && !isAssign) return
+
+                  CoroutineScope(Dispatchers.IO).launch {
+                      val dao = AppDatabase.getInstance(applicationContext).scheduleDao()
+                      val items = dao.getActiveWithCode()
+                      val code = GROUP_MAP.firstOrNull { lt.contains(it.first) }?.second
+                          ?: TEXT_HINTS.firstOrNull { lb.contains(it.first) }?.second
+                      val match = items.firstOrNull { it.code.equals(code, true) } ?: return@launch
+                      when {
+                          isCancel -> {
+                              val u = match.copy(cancelled = true)
+                              dao.update(u); AlarmScheduler.cancelAll(applicationContext, u)
+                              NotificationHelper.showGroupUpdate(applicationContext, "Class cancelled: ${match.title}", body.take(160))
+                          }
+                          isResume -> {
+                              val u = match.copy(cancelled = false)
+                              dao.update(u); AlarmScheduler.scheduleAll(applicationContext, u)
+                              NotificationHelper.showGroupUpdate(applicationContext, "Class is back on: ${match.title}", body.take(160))
+                          }
+                          isRoom -> NotificationHelper.showGroupUpdate(applicationContext, "Venue change: ${match.title}", body.take(160))
+                          isAssign -> NotificationHelper.showGroupUpdate(applicationContext, "Update for ${match.title}", body.take(160))
+                      }
+                  }
+              }
+          }
+          __EOF__
+
+          cat > app/src/main/java/com/kstu/classalert/MainActivity.kt <<'__EOF__'
+          package com.kstu.classalert
+
+          import android.Manifest
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Paint
+          import android.os.Build
+          import android.os.Bundle
+          import android.view.*
+          import android.widget.TextView
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.appcompat.widget.SwitchCompat
+          import androidx.lifecycle.lifecycleScope
+          import androidx.recyclerview.widget.*
+          import com.google.android.material.floatingactionbutton.FloatingActionButton
+          import kotlinx.coroutines.*
+          import java.util.*
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var adapterToday: ScheduleAdapter
+              private lateinit var adapterAll: ScheduleAdapter
+              private lateinit var tvNext: TextView
+              private lateinit var tvTodayEmpty: TextView
+              private lateinit var bannerAccess: View
+              private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+                  NotificationHelper.createChannels(this)
+                  tvNext = findViewById(R.id.tvNextClass)
+                  tvTodayEmpty = findViewById(R.id.tvTodayEmpty)
+                  bannerAccess = findViewById(R.id.bannerAccess)
+                  val rvToday = findViewById<RecyclerView>(R.id.rvToday)
+                  val rvAll = findViewById<RecyclerView>(R.id.rvAll)
+                  val cb = object : ScheduleAdapter.Callbacks {
+                      override fun onToggle(item: ScheduleItem, enabled: Boolean) {
+                          val u = item.copy(enabled = enabled)
+                          lifecycleScope.launch {
+                              AppDatabase.getInstance(this@MainActivity).scheduleDao().update(u)
+                              AlarmScheduler.scheduleAll(this@MainActivity, u)
+                          }
+                      }
+                      override fun onDelete(item: ScheduleItem) {
+                          lifecycleScope.launch {
+                              AlarmScheduler.cancelAll(this@MainActivity, item)
+                              AppDatabase.getInstance(this@MainActivity).scheduleDao().delete(item)
+                          }
+                      }
+                  }
+                  adapterToday = ScheduleAdapter(cb); adapterAll = ScheduleAdapter(cb)
+                  rvToday.layoutManager = LinearLayoutManager(this); rvToday.adapter = adapterToday
+                  rvAll.layoutManager = LinearLayoutManager(this); rvAll.adapter = adapterAll
+                  findViewById<FloatingActionButton>(R.id.fab).setOnClickListener {
+                      startActivity(Intent(this, AddClassActivity::class.java))
+                  }
+                  bannerAccess.setOnClickListener { NotificationAccessHelper.openSettings(this) }
+                  lifecycleScope.launch {
+                      AppDatabase.getInstance(this@MainActivity).scheduleDao().getAllFlow().collect { list ->
+                          val today = list.filter { it.enabled && !it.cancelled && TimeUtils.isToday(it.days) }.sortedBy { it.startTime }
+                          adapterToday.submitList(today); adapterAll.submitList(list)
+                          tvTodayEmpty.visibility = if (today.isEmpty()) View.VISIBLE else View.GONE
+                          updateNextBanner(list)
+                      }
+                  }
+                  lifecycleScope.launch(Dispatchers.IO) {
+                      val db = AppDatabase.getInstance(applicationContext)
+                      if (db.scheduleDao().getAllOnce().isEmpty()) SeedData.populate(db)
+                      db.scheduleDao().getAllOnce().filter { it.enabled && !it.cancelled }
+                          .forEach { AlarmScheduler.scheduleAll(applicationContext, it) }
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                      notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+              }
+              override fun onResume() {
+                  super.onResume()
+                  bannerAccess.visibility = if (NotificationAccessHelper.isEnabled(this)) View.GONE else View.VISIBLE
+              }
+              private fun updateNextBanner(list: List<ScheduleItem>) {
+                  var best: ScheduleItem? = null; var bestStart = Long.MAX_VALUE
+                  for (item in list) {
+                      if (!item.enabled || item.cancelled) continue
+                      val t = AlarmScheduler.nextStartMillis(item) ?: continue
+                      if (t < bestStart) { bestStart = t; best = item }
+                  }
+                  val b = best
+                  if (b == null) { tvNext.text = "No upcoming items — tap + to add one."; return }
+                  val cal = Calendar.getInstance().apply { timeInMillis = bestStart }
+                  val hhmm = String.format(Locale.getDefault(), "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+                  val dayTxt = if (TimeUtils.isToday(b.days)) "Today" else cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.getDefault())
+                  tvNext.text = "Next: ${b.title} • $dayTxt ${TimeUtils.formatTime(hhmm)}${if (b.venue.isNotBlank()) " • ${b.venue}" else ""}"
+              }
+          }
+
+          class ScheduleAdapter(private val cb: Callbacks) : ListAdapter<ScheduleItem, ScheduleAdapter.VH>(DIFF) {
+              interface Callbacks { fun onToggle(item: ScheduleItem, enabled: Boolean); fun onDelete(item: ScheduleItem) }
+              companion object {
+                  val DIFF = object : DiffUtil.ItemCallback<ScheduleItem>() {
+                      override fun areItemsTheSame(a: ScheduleItem, b: ScheduleItem) = a.id == b.id
+                      override fun areContentsTheSame(a: ScheduleItem, b: ScheduleItem) = a == b
+                  }
+              }
+              inner class VH(val v: View) : RecyclerView.ViewHolder(v)
+              override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                  VH(LayoutInflater.from(parent.context).inflate(R.layout.item_class, parent, false))
+              override fun onBindViewHolder(holder: VH, position: Int) {
+                  val item = getItem(position)
+                  val tvName = holder.v.findViewById<TextView>(R.id.tvName)
+                  tvName.text = item.title
+                  tvName.paintFlags = if (item.cancelled) tvName.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else tvName.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                  val badge = holder.v.findViewById<TextView>(R.id.tvBadge)
+                  badge.text = if (item.cancelled) "CANCELLED" else TimeUtils.typeLabel(item.type)
+                  badge.setBackgroundColor(if (item.cancelled) 0xFFE53935.toInt() else TimeUtils.typeColor(item.type).toInt())
+                  holder.v.findViewById<TextView>(R.id.tvCodeVenue).text = listOf(item.code, item.venue).filter { it.isNotBlank() }.joinToString(" • ")
+                  holder.v.findViewById<TextView>(R.id.tvDays).text = TimeUtils.daysToText(item.days)
+                  holder.v.findViewById<TextView>(R.id.tvTime).text = if (item.endTime.isNotBlank()) "${TimeUtils.formatTime(item.startTime)} – ${TimeUtils.formatTime(item.endTime)}" else TimeUtils.formatTime(item.startTime)
+                  val tvLoc = holder.v.findViewById<TextView>(R.id.tvLocation)
+                  if (item.latitude != null && item.longitude != null) {
+                      tvLoc.visibility = View.VISIBLE
+                      tvLoc.text = String.format(Locale.getDefault(), "Location: %.5f, %.5f", item.latitude, item.longitude)
+                  } else tvLoc.visibility = View.GONE
+                  val sw = holder.v.findViewById<SwitchCompat>(R.id.switchAlert)
+                  sw.setOnCheckedChangeListener(null)
+                  sw.isChecked = item.enabled && !item.cancelled
+                  sw.isEnabled = !item.cancelled
+                  sw.setOnCheckedChangeListener { _, checked -> cb.onToggle(item, checked) }
+                  holder.v.setOnLongClickListener { cb.onDelete(item); true }
+              }
+          }
+          __EOF__
+
+          cat > app/src/main/java/com/kstu/classalert/AddClassActivity.kt <<'__EOF__'
+          package com.kstu.classalert
+
+          import android.Manifest
+          import android.annotation.SuppressLint
+          import android.app.TimePickerDialog
+          import android.content.Context
+          import android.location.LocationManager
+          import android.os.Bundle
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.appcompat.widget.SwitchCompat
+          import androidx.lifecycle.lifecycleScope
+          import com.google.android.material.chip.Chip
+          import com.google.android.material.chip.ChipGroup
+          import kotlinx.coroutines.launch
+
+          class AddClassActivity : AppCompatActivity() {
+              private var startTime = "08:00"
+              private var endTime = "10:00"
+              private var type = ScheduleItem.TYPE_CLASS
+              private var lat: Double? = null
+              private var lon: Double? = null
+              private val locPerm = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+                  if (r.values.any { it }) captureLocation()
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_add_class)
+                  val etName = findViewById<EditText>(R.id.etName)
+                  val etCode = findViewById<EditText>(R.id.etCode)
+                  val etVenue = findViewById<EditText>(R.id.etVenue)
+                  val etAlert = findViewById<EditText>(R.id.etAlert)
+                  val swDayBefore = findViewById<SwitchCompat>(R.id.swDayBefore)
+                  val chipDays = findViewById<ChipGroup>(R.id.chipGroupDays)
+                  val chipTypes = findViewById<ChipGroup>(R.id.chipGroupTypes)
+                  val btnStart = findViewById<Button>(R.id.btnStartTime)
+                  val btnEnd = findViewById<Button>(R.id.btnEndTime)
+                  val btnLoc = findViewById<Button>(R.id.btnLocation)
+                  val btnSave = findViewById<Button>(R.id.btnSave)
+                  btnStart.text = "Start: ${TimeUtils.formatTime(startTime)}"
+                  btnEnd.text = "End: ${TimeUtils.formatTime(endTime)}"
+                  btnStart.setOnClickListener { pickTime(startTime) { startTime = it; btnStart.text = "Start: ${TimeUtils.formatTime(it)}" } }
+                  btnEnd.setOnClickListener { pickTime(endTime) { endTime = it; btnEnd.text = "End: ${TimeUtils.formatTime(it)}" } }
+                  btnLoc.setOnClickListener {
+                      locPerm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                  }
+                  chipTypes.setOnCheckedStateChangeListener { _, ids ->
+                      type = when (ids.firstOrNull()) {
+                          R.id.chipTypeStudy -> ScheduleItem.TYPE_STUDY
+                          R.id.chipTypeAssignment -> ScheduleItem.TYPE_ASSIGNMENT
+                          R.id.chipTypeRevision -> ScheduleItem.TYPE_REVISION
+                          else -> ScheduleItem.TYPE_CLASS
+                      }
+                  }
+                  btnSave.setOnClickListener {
+                      val name = etName.text.toString().trim()
+                      if (name.isEmpty()) { Toast.makeText(this, "Enter title", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                      val dayMap = listOf(R.id.chipMon to 1, R.id.chipTue to 2, R.id.chipWed to 3, R.id.chipThu to 4, R.id.chipFri to 5, R.id.chipSat to 6, R.id.chipSun to 7)
+                      val days = dayMap.filter { (id, _) -> chipDays.findViewById<Chip>(id).isChecked }.map { it.second }
+                      if (days.isEmpty()) { Toast.makeText(this, "Pick at least one day", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                      val item = ScheduleItem(
+                          title = name, code = etCode.text.toString().trim(), venue = etVenue.text.toString().trim(),
+                          type = type, days = days.joinToString(","), startTime = startTime, endTime = endTime,
+                          alertMinutesBefore = etAlert.text.toString().toIntOrNull() ?: 30,
+                          alertDayBefore = swDayBefore.isChecked, enabled = true, latitude = lat, longitude = lon
+                      )
+                      lifecycleScope.launch {
+                          val id = AppDatabase.getInstance(applicationContext).scheduleDao().insert(item).toInt()
+                          AlarmScheduler.scheduleAll(applicationContext, item.copy(id = id))
+                          finish()
+                      }
+                  }
+              }
+              private fun pickTime(current: String, onPicked: (String) -> Unit) {
+                  val p = current.split(":"); val h = p.getOrNull(0)?.toIntOrNull() ?: 8; val m = p.getOrNull(1)?.toIntOrNull() ?: 0
+                  TimePickerDialog(this, { _, hh, mm -> onPicked(String.format("%02d:%02d", hh, mm)) }, h, m, false).show()
+              }
+              @SuppressLint("MissingPermission")
+              private fun captureLocation() {
+                  val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                  for (prov in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)) {
+                      try {
+                          val loc = lm.getLastKnownLocation(prov)
+                          if (loc != null) {
+                              lat = loc.latitude; lon = loc.longitude
+                              findViewById<Button>(R.id.btnLocation).text = String.format("Location: %.4f, %.4f", lat, lon)
+                              return
+                          }
+                      } catch (_: SecurityException) {}
+                  }
+                  Toast.makeText(this, "Turn on GPS to capture location", Toast.LENGTH_SHORT).show()
+              }
+          }
+          __EOF__
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClassMate-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
